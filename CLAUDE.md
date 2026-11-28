@@ -1,3 +1,0 @@
-# CLAUDE.md
-
-See [AGENTS](AGENTS.md)

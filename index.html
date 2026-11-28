@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MC Font Compiler — Web</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="header">
+        <h1>MC Font Compiler</h1>
+        <p>
+          Arrastra tus archivos <code>.json</code> y <code>.png</code> de Minecraft para generar
+          <code>.ttf</code>, <code>.otf</code>, <code>.woff</code> y <code>.woff2</code> en tu navegador.
+        </p>
+      </header>
+
+      <section id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Subir archivos JSON y PNG">
+        <input id="fileInput" type="file" multiple accept=".json,.png" hidden />
+        <div class="drop-content">
+          <strong>Arrastra y suelta tus archivos aquí</strong>
+          <span>o haz clic para seleccionar múltiples .json y .png (incluyendo space.json y default_2.json)</span>
+        </div>
+      </section>
+
+      <section id="filesBar" class="files-bar" hidden>
+        <div class="files-summary">
+          <span id="fileCount">0 archivos cargados</span>
+          <div class="actions">
+            <button id="clearBtn" type="button" class="btn btn-secondary">Limpiar</button>
+            <button id="buildBtn" type="button" class="btn btn-primary">Generar fuentes</button>
+          </div>
+        </div>
+        <ul id="fileList" class="file-list"></ul>
+      </section>
+
+      <section id="logBox" class="log-box" hidden></section>
+
+      <section id="resultsSection" class="results" hidden>
+        <div class="results-header">
+          <h2>Fuentes generadas</h2>
+          <button id="downloadAllBtn" type="button" class="btn btn-primary">Descargar todo (.zip)</button>
+        </div>
+        <div id="resultsGrid" class="results-grid"></div>
+      </section>
+    </main>
+
+    <script type="module" src="./index.js"></script>
+  </body>
+</html>
