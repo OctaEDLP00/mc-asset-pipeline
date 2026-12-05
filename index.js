@@ -15,7 +15,65 @@ const BASE_PIXEL_SIZE = 100;
 
 /** @type {Map<string, File>} */
 const uploadedFiles = new Map();
-/** @type {Array<{ name: string, glyphCount: number, files: Record<string, Uint8Array> }>} */
+
+/**
+ * @typedef {Object} ImgData
+ * @property {number} width
+ * @property {number} height
+ * @property {Uint8Array} data
+ */
+
+/**
+ * @typedef {Object} Rect
+ * @property {number} x
+ * @property {number} y
+ * @property {number} w
+ * @property {number} h
+ */
+
+/**
+ * @typedef {Object} ExtractdRects
+ * @property {Array<Rect>} rects
+ * @property {number} maxOpaqueCol
+ */
+
+/**
+ * @typedef {Map<number, {unicode: number, advanceWidth: number, path: import('./opentype.d.mts').Path}>} GlyphMap
+ */
+
+/**
+ * @typedef {Object} GlyphData
+ * @property {number} unicode - The Unicode code point of the glyph.
+ * @property {number} advanceWidth - The advance width of the glyph in font units.
+ * @property {import('./opentype.d.mts').Path} path - The vector path representing the glyph shape.
+ */
+
+/**
+ * @typedef {Object} Providers
+ * @property {string} type
+ * @property {string} id
+ * @property {Array<string>} [chars]
+ * @property {Record<string, number>} [advances]
+ * @property {string} [file]
+ * @property {number} [height]
+ *
+ * @typedef {Record<'providers', Array<Providers>>} Def
+ */
+
+/**
+ * @typedef {Object} GeneratedFont
+ * @property {string} name - The name of the font.
+ * @property {number} glyphCount - The number of glyphs in the font.
+ * @property {Record<string, Uint8Array>} files - A record of file names to their corresponding byte arrays.
+ */
+
+/**
+ * @typedef {Object} Names
+ * @property {string} name
+ * @property {File['size']} size
+ */
+
+/** @type {Array<GeneratedFont>} */
 let generatedFonts = [];
 
 const dropZone = document.getElementById("dropZone");
@@ -30,12 +88,20 @@ const resultsSection = document.getElementById("resultsSection");
 const resultsGrid = document.getElementById("resultsGrid");
 const downloadAllBtn = document.getElementById("downloadAllBtn");
 
+/**
+ * @param {string} msg
+ * @returns {void}
+ */
 function log(msg) {
   logBox.hidden = false;
   logBox.textContent += `${msg}\n`;
   logBox.scrollTop = logBox.scrollHeight;
 }
 
+/**
+ * @param {Array<File>} files
+ * @returns {void}
+ */
 function addFiles(files) {
   for (const file of files) {
     const lower = file.name.toLowerCase();
@@ -46,10 +112,25 @@ function addFiles(files) {
   renderFileList();
 }
 
+/**
+ * Formats a singular or plural name based on the value.
+ *
+ * @param {string} text The singular name to use.
+ * @param {number} value The value to format.
+ * @returns {string} The formatted string with the singular or plural name.
+ */
+const pluralize = (text, value) => `${text}${value > 1 ? 's' : ''}`
+
+/**
+ * @returns {void}
+ */
 function renderFileList() {
-  const names = [...uploadedFiles.keys()].sort();
+  /**
+   * @type {Array<Names>}
+   */
+  const names = [...uploadedFiles.keys()].toSorted();
   filesBar.hidden = names.length === 0;
-  fileCount.textContent = `${names.length} archivo(s) cargado(s)`;
+  fileCount.textContent = `${names.length} ${pluralize("archivo", names.length)} ${pluralize("cargado", names.length)}`;
   fileList.innerHTML = names
     .map((name) => `<li class="file-pill">${name}</li>`)
     .join("");
@@ -71,12 +152,30 @@ async function decodePngFile(file) {
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
+/**
+ * Checks if a pixel at (x, y) in the given ImageData is opaque (alpha > 16).
+ *
+ * @param {ImgData} imgData
+ * @param {number} x
+ * @param {number} y
+ * @returns {boolean}
+ */
 function isPixelOpaque(imgData, x, y) {
   if (x < 0 || y < 0 || x >= imgData.width || y >= imgData.height) return false;
   const idx = (imgData.width * y + x) * 4;
   return (imgData.data[idx + 3] ?? 0) > 16;
 }
 
+/**
+ * Extract
+ *
+ * @param {ImgData} imgData
+ * @param {number} cellX
+ * @param {number} cellY
+ * @param {number} cellW
+ * @param {number} cellH
+ * @returns {ExtractdRects}
+ */
 function extractMergedRects(imgData, cellX, cellY, cellW, cellH) {
   const grid = Array.from({ length: cellH }, (_, py) =>
     Array.from({ length: cellW }, (_, px) =>
@@ -126,6 +225,13 @@ function extractMergedRects(imgData, cellX, cellY, cellW, cellH) {
   return { rects, maxOpaqueCol };
 }
 
+/**
+ * @param {Array<Rect>} rects
+ * @param {number} ascent
+ * @param {number} scaleX
+ * @param {number} scaleY
+ * @returns {opentype.Path}
+ */
 function buildCellPath(rects, ascent, scaleX, scaleY) {
   const path = new opentype.Path();
   for (const r of rects) {
@@ -143,6 +249,19 @@ function buildCellPath(rects, ascent, scaleX, scaleY) {
   return path;
 }
 
+/**
+ * @typedef {Object} ProcessBitmapProvider
+ * @property {string} file - The path to the PNG file containing the bitmap font.
+ * @property {string[]} chars - An array of strings, each representing a row of characters in the bitmap.
+ * @property {number} ascent - The ascent value for the font.
+ * @property {number} [height] - Optional height of each character cell. If not provided, it will be calculated from the image height and number of rows.
+ * @property {string} type - The type of provider (e.g., "bitmap").
+ *
+ * @param {ProcessBitmapProvider} provider
+ * @param {GlyphMap} glyphMap
+ * @param {Map<string, import('').ImageData>} pngCache
+ * @returns {Promise<number>}
+ */
 async function processBitmapProvider(provider, glyphMap, pngCache) {
   const baseName = provider.file.split("/").pop();
   const pngFile = uploadedFiles.get(baseName);
@@ -190,6 +309,15 @@ async function processBitmapProvider(provider, glyphMap, pngCache) {
   return added;
 }
 
+/**
+ * @typedef {Object} Provider
+ * @property {Record<string, number>} advances
+ * @property {string} type
+ *
+ * @param {Provider} provider
+ * @param {GlyphMap} glyphMap
+ * @returns {number}
+ */
 function processSpaceProvider(provider, glyphMap) {
   let added = 0;
   for (const [charStr, advance] of Object.entries(provider.advances)) {
@@ -205,6 +333,16 @@ function processSpaceProvider(provider, glyphMap) {
   return added;
 }
 
+/**
+ *
+ *
+ * @param {string} fontName
+ * @param {Def} def
+ * @param {GlyphMap} glyphMap
+ * @param {Map<string, ImageData>} pngCache
+ * @param {Set<string>} visitedRefs
+ * @returns {Promise<void>}
+ */
 async function collectGlyphs(fontName, def, glyphMap, pngCache, visitedRefs) {
   for (const provider of def.providers ?? []) {
     if (provider.type === "space") {
@@ -230,7 +368,13 @@ async function collectGlyphs(fontName, def, glyphMap, pngCache, visitedRefs) {
   }
 }
 
+/**
+ * @param {string} familyName
+ * @param {Array<{unicode: number, advanceWidth: number, path: import('./opentype.d.mts').Path}>} glyphs
+ * @returns {Font}
+ */
 function buildFont(familyName, glyphs) {
+  /** @type {import('./opentype.d.mts').Path} */
   const notdefPath = new opentype.Path();
   notdefPath.moveTo(100, 0);
   notdefPath.lineTo(100, 700);
@@ -238,6 +382,7 @@ function buildFont(familyName, glyphs) {
   notdefPath.lineTo(600, 0);
   notdefPath.closePath();
 
+  /** @type {import('./opentype.d.mts').Glyph} */
   const notdefGlyph = new opentype.Glyph({
     name: ".notdef",
     unicode: 0,
@@ -245,7 +390,7 @@ function buildFont(familyName, glyphs) {
     path: notdefPath,
   });
 
-  const sorted = [...glyphs].sort((a, b) => a.unicode - b.unicode);
+  const sorted = [...glyphs].toSorted((a, b) => a.unicode - b.unicode);
   const otGlyphs = [notdefGlyph];
 
   for (const g of sorted) {
@@ -271,67 +416,63 @@ function buildFont(familyName, glyphs) {
   });
 }
 
+/**
+ * @param {{ name: string; size: number; type: string }[]} jsonNames
+ */
 async function generateAll() {
-  logBox.textContent = "";
-  resultsGrid.innerHTML = "";
-  resultsSection.hidden = true;
-  generatedFonts = [];
-  buildBtn.disabled = true;
+  const jsonNames = [...uploadedFiles.keys()]
+    .filter((f) => f.endsWith(".json") && !INCLUDE_FILES.has(f))
+    .sort();
 
-  try {
-    const jsonNames = [...uploadedFiles.keys()]
-      .filter((f) => f.endsWith(".json") && !INCLUDE_FILES.has(f))
-      .sort();
-
-    if (jsonNames.length === 0) {
-      log("[error] Sube al menos un JSON principal (alt.json, default.json, illageralt.json, etc.)");
-      return;
-    }
-
-    const pngCache = new Map();
-
-    for (const fileName of jsonNames) {
-      const fontName = fileName.replace(/\.json$/i, "");
-      log(`Procesando ${fileName}...`);
-
-      try {
-        const def = JSON.parse(await uploadedFiles.get(fileName).text());
-        const glyphMap = new Map();
-        await collectGlyphs(fontName, def, glyphMap, pngCache, new Set());
-
-        if (glyphMap.size === 0) {
-          log(`[skip] ${fontName}: sin glifos`);
-          continue;
-        }
-
-        const font = buildFont(`Minecraft ${fontName}`, [...glyphMap.values()]);
-        const sfntBytes = new Uint8Array(font.toArrayBuffer());
-        const woffBytes = new Uint8Array(ttf2woff(sfntBytes).buffer);
-        const woff2Bytes = new Uint8Array(await compressWoff2(sfntBytes));
-
-        generatedFonts.push({
-          name: fontName,
-          glyphCount: glyphMap.size,
-          files: {
-            [`${fontName}.ttf`]: sfntBytes,
-            [`${fontName}.otf`]: sfntBytes,
-            [`${fontName}.woff`]: woffBytes,
-            [`${fontName}.woff2`]: woff2Bytes,
-          },
-        });
-
-        log(`[ok] ${fontName}: ${glyphMap.size} glifos compilados`);
-      } catch (err) {
-        log(`[error] ${fileName}: ${err.message}`);
-      }
-    }
-
-    renderResults();
-  } finally {
-    buildBtn.disabled = false;
+  if (jsonNames.length === 0) {
+    log("[error] Sube al menos un JSON principal (alt.json, default.json, illageralt.json, etc.)");
+    return;
   }
+
+  const pngCache = new Map();
+
+  for (const fileName of jsonNames) {
+    const fontName = fileName.replace(/\.json$/i, "");
+    log(`Procesando ${fileName}...`);
+
+    try {
+      const def = JSON.parse(await uploadedFiles.get(fileName).text());
+      const glyphMap = new Map();
+      await collectGlyphs(fontName, def, glyphMap, pngCache, new Set());
+
+      if (glyphMap.size === 0) {
+        log(`[skip] ${fontName}: sin glifos`);
+        continue;
+      }
+
+      const font = buildFont(`Minecraft ${fontName}`, [...glyphMap.values()]);
+      const sfntBytes = new Uint8Array(font.toArrayBuffer());
+      const woffBytes = new Uint8Array(ttf2woff(sfntBytes).buffer);
+      const woff2Bytes = new Uint8Array(await compressWoff2(sfntBytes));
+
+      generatedFonts.push({
+        name: fontName,
+        glyphCount: glyphMap.size,
+        files: {
+          [`${fontName}.ttf`]: sfntBytes,
+          [`${fontName}.otf`]: sfntBytes,
+          [`${fontName}.woff`]: woffBytes,
+          [`${fontName}.woff2`]: woff2Bytes,
+        },
+      });
+
+      log(`[ok] ${fontName}: ${glyphMap.size} glifos compilados`);
+    } catch (err) {
+      log(`[error] ${fileName}: ${err.message}`);
+    }
+  }
+
+  renderResults();
 }
 
+/**
+ * @param {{ name: string; glyphCount: number; files: Record<string, Uint8Array> }[]} generatedFonts
+ */
 function renderResults() {
   if (generatedFonts.length === 0) return;
   resultsSection.hidden = false;
@@ -358,22 +499,6 @@ function renderResults() {
     `;
     resultsGrid.appendChild(card);
   }
-}
-
-async function downloadZip() {
-  if (generatedFonts.length === 0) return;
-  const zip = new JSZip();
-  for (const item of generatedFonts) {
-    const folder = zip.folder(item.name);
-    for (const [filename, bytes] of Object.entries(item.files)) {
-      folder.file(filename, bytes);
-    }
-  }
-  const zipBlob = await zip.generateAsync({ type: "blob" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(zipBlob);
-  a.download = "minecraft-fonts.zip";
-  a.click();
 }
 
 // Drag & drop + input handlers
@@ -413,6 +538,25 @@ clearBtn.addEventListener("click", () => {
   logBox.hidden = true;
   logBox.textContent = "";
 });
+
+/**
+ * @type {import('jszip.d.mts').JSZip}
+ */
+async function downloadZip() {
+  if (generatedFonts.length === 0) return;
+  const zip = new JSZip();
+  for (const item of generatedFonts) {
+    const folder = zip.folder(item.name);
+    for (const [filename, bytes] of Object.entries(item.files)) {
+      folder.file(filename, bytes);
+    }
+  }
+  const zipBlob = await zip.generateAsync({ type: "blob" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(zipBlob);
+  a.download = "minecraft-fonts.zip";
+  a.click();
+}
 
 buildBtn.addEventListener("click", generateAll);
 downloadAllBtn.addEventListener("click", downloadZip);
